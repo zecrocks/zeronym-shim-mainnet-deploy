@@ -4,10 +4,10 @@ serves:          tee.unsafe.zec.rocks (TLS terminated in-enclave, ACME productio
 backend:         199.170.132.107:443 verified as na-jfk.metal.zec.rocks
 diversion:       ON -> hub 54.251.201.143:443 verified as hub.zcash.caution.co
 app source:      https://github.com/zecrocks/zeronym-shim-mainnet-deploy
-source commit:   eb13cb6b164e4c8fd3117ab56f35425553efa729
+source commit:   f9d81e8282c46aa0fbd5a4e6596402c3ee34fb60
 expected binary: 7375176ddcf482ead8b726f2fff70a48fad0f61f8da22e81a3576539aae23591
 
 The binary inside this EIF should hash to the value above. Verify with:
   git clone https://github.com/ShieldedLabs/zero && cd zero
-  git checkout eb13cb6b164e4c8fd3117ab56f35425553efa729
+  git checkout f9d81e8282c46aa0fbd5a4e6596402c3ee34fb60
   sh zeronym/shim/deploy/reproduce.sh
