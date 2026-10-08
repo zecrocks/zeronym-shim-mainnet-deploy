@@ -98,7 +98,7 @@ enclave "zeronym-shim-mainnet" {
     # is the one additional destination the enclave may reach. Same reasoning as
     # the backend rule above: a literal /32 and a single port, no DNS.
     egress {
-      cidr_ipv4   = "54.251.201.143/32"
+      cidr_ipv4   = "54.151.176.23/32"
       port        = 443
       ip_protocol = "tcp"
     }
@@ -188,7 +188,7 @@ enclave "zeronym-shim-mainnet" {
       # Divert Orchard-touching transactions to the hub at this literal address,
       # authenticated as the name below. With ZIS_HUB set the shim stops handing
       # migrations to the operator's indexer at all.
-      ZIS_HUB     = "54.251.201.143:443"
+      ZIS_HUB     = "54.151.176.23:443"
       ZIS_HUB_TLS = "hub.zcash.caution.co"
 
       # ZIS_TLS_DOMAIN is deliberately UNSET, so the shim serves plaintext h2c
