@@ -44,20 +44,17 @@
 # attestation proves only that SOME enclave is running, which collapses the whole
 # design back into trusting whoever compiled it.
 #
-# Build context = a partial mirror of the zero repo (assemble via assemble.sh):
-#   zeronym/shim/                 the crate, including this file under deploy/
-#   zebra/Cargo.toml              workspace root zebra-chain inherits from
-#   zebra/zebra-chain/            the vendored Zcash parser (the path dep)
-#   zebra/zebra-test/             optional dep of zebra-chain, manifest only
-#   zaino/Cargo.toml              workspace root zaino-proto inherits from
-#   zaino/packages/zaino-proto/   the CompactTxStreamer codegen (the path dep)
-#   zeronym/vendor/nym-upgrade-mode-check/  the crypto-common [patch] target
-# The layout is the repo's own, so the shim's `../../zebra/zebra-chain`,
-# `../../zaino/packages/zaino-proto` and `../vendor/nym-upgrade-mode-check` path
-# references resolve unchanged. No manifest is edited, anywhere.
+# Build context = the shim crate and its [patch] targets (assemble via assemble.sh):
+#   shim/                         the crate, including this file under deploy/
+#   vendor/nym-upgrade-mode-check/  the crypto-common [patch] target
+#   vendor/webpki-roots-0.2{4.0,5.4}/  the eMudhra-distrust [patch] targets
+#   proto/                        zero-indexer-proto: Cargo.toml and src/
+# shim/, vendor/ and proto/ are siblings, so the shim's `../vendor/*` and
+# `../proto` path references resolve unchanged. No manifest is edited, anywhere.
+# zebra-chain comes from crates.io, pinned by the committed Cargo.lock.
 #
 # BUILD THIS FILE FROM INSIDE THE CONTEXT, not from the working tree:
-#   docker build -f "$CTX/zeronym/shim/deploy/Containerfile" "$CTX" ...
+#   docker build -f "$CTX/shim/deploy/Containerfile" "$CTX" ...
 # assemble.sh puts a `git archive HEAD` copy there precisely so that the recipe,
 # which IS the definition of the build, is pinned to the same commit as the
 # sources it compiles. Building the working-tree copy instead would let an
@@ -96,13 +93,8 @@ ARG TARGET_ARCH
 ARG CARGO_FEATURES="mixnet-driver"
 SHELL ["/bin/sh", "-euo", "pipefail", "-c"]
 
-# DO NOT add stagex/user-protobuf here. zaino-proto's build.rs regenerates its
-# committed src/proto/*.rs whenever protoc is reachable, and while
-# default-features = false already removes the `which::which("protoc")` branch,
-# the PROTOC env-var branch of protoc_available() is NOT feature-gated. An image
-# with no protoc in it at all is the second, independent lock: nothing to find,
-# nothing to regenerate, and the committed protos compile verbatim. Never set
-# PROTOC either.
+# The image carries no protoc. zero-indexer-proto has no build script, so the
+# committed generated code in proto/src/ compiles as it is.
 
 WORKDIR /usr/src/app
 
@@ -127,21 +119,16 @@ ENV SOURCE_DATE_EPOCH=1
 # reimplementation. It links clean without them. If a future dependency breaks
 # the link, restore the reference's flags before debugging anything else.
 
-# Repo-shaped context. Three COPYs rather than one so the layer cache is
-# invalidated by the piece that actually changed.
-COPY zebra/ ./zebra/
-COPY zaino/ ./zaino/
-COPY zeronym/ ./zeronym/
+# The context root holds shim/, vendor/ and proto/.
+COPY . ./
 
-WORKDIR /usr/src/app/zeronym/shim
+WORKDIR /usr/src/app/shim
 
 # Two phases so the network is only open for the fetch. --locked here and
 # --frozen below make the committed Cargo.lock authoritative: any drift is a
 # hard build failure rather than a silent re-resolution. That is what pins the
 # shim's orchard 0.15.4 from crates.io (the shim is its own workspace and does
-# not inherit zebra's [patch.crates-io]), and it is also a free guard on the
-# zaino-proto feature set, since a regression to default features would change
-# the lock and fail the build.
+# not inherit zebra's [patch.crates-io]).
 RUN cargo fetch --locked --target ${TARGET_ARCH}
 
 # No BuildKit cache mounts, anywhere. `docker build --no-cache` does NOT clear
@@ -191,11 +178,26 @@ FROM busybox AS runtime
 USER root
 RUN mkdir -p /usr/lib /etc/ssl/certs /tmp && chmod 1777 /tmp
 
-# The shim speaks plaintext h2c and has no TLS stack in its dependency graph
-# today, so this bundle is purely defensive (a stale zaino image once failed at
-# startup with "No CA certificates were loaded from the system"). Sourcing it
-# from the same pinned pallet-rust keeps it deterministic.
+# The system trust store. The mixnet-driver build reads it: nym-sdk's reqwest
+# 0.11 loads it through rustls-native-certs, and rustls-platform-verifier adds it
+# to its own roots. Sourcing it from the same pinned pallet-rust keeps it
+# deterministic. The awk drops the roots behind the compromised eMudhra
+# intermediates (disclosed 2026-10-20); reqwest 0.11 verifies with
+# rustls-webpki 0.101.7, which has no distrust list. This bundle carries
+# emSign ECC Root CA - G3; AAA Certificate Services is already absent. The awk
+# keys on the label line curl's mk-ca-bundle writes above each PEM block; the
+# grep checks each certificate's first base64 line, so a bundle without labels
+# fails the build.
 COPY --from=pallet-rust /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN awk '/^(emSign ECC Root CA - G3|AAA Certificate Services)$/ { skip = 1 } \
+	!skip { print } \
+	skip && /^-----END CERTIFICATE-----$/ { skip = 0; getline }' \
+	/etc/ssl/certs/ca-certificates.crt > /tmp/ca-certificates.crt && \
+	mv /tmp/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt && \
+	! grep -qF \
+	-e MIICTjCCAdOgAwIBAgIKPPYHqWhwDtqLhDAKBggqhkjOPQQDAzBrMQswCQYDVQQG \
+	-e MIIEMjCCAxqgAwIBAgIBATANBgkqhkiG9w0BAQUFADB7MQswCQYDVQQGEwJHQjEb \
+	/etc/ssl/certs/ca-certificates.crt
 
 # Copy THROUGH the export stage, so the bytes an auditor hashes and the bytes
 # that ship are provably the same file.

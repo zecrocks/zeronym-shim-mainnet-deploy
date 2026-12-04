@@ -5,17 +5,14 @@
 # in enclave RAM. This one ships a single 4.4 MB static binary that holds no
 # state at all, so it is cheap enough to run continuously.
 #
-# WHAT IT PROVES, which is the entire reason to deploy it. The Zeronym trust
-# model asks an auditor to rebuild the shim from source, reach the published
-# hash, and check that hash against the one bound into the enclave attestation.
-# Reproducibility alone proves only that source and binary agree; attestation
-# alone proves only that SOME binary runs in a genuine enclave. Together they
-# say: the code you read is the code that is running, and the operator cannot
-# see the traffic. Neither half is worth much without the other, and until this
-# deploy exists the attestation half has never been demonstrated for the shim.
-#
-# The binary under audit is the one recorded in deploy/EXPECTED_SHA256, built
-# from the same commit this deploy repo was assembled from.
+# WHAT IT PROVES, which is the entire reason to deploy it. The chain has two
+# halves. deploy/EXPECTED_SHA256 proves the build is deterministic: this commit
+# yields this binary on any machine. The attestation binds the enclave to a
+# rebuild of the app-source repo named below, which `caution verify` checks on
+# PCR0, PCR1, PCR2 and the TLS binding. The attestation carries no binary hash.
+# An auditor ties the two halves together by re-assembling from
+# ShieldedLabs/zero-indexer and diffing against the app-source repo. Every
+# step is in AUDITING.md in ShieldedLabs/zero-indexer.
 
 enclave "zeronym-shim-mainnet" {
   build {
@@ -98,7 +95,7 @@ enclave "zeronym-shim-mainnet" {
     # is the one additional destination the enclave may reach. Same reasoning as
     # the backend rule above: a literal /32 and a single port, no DNS.
     egress {
-      cidr_ipv4   = "54.151.176.23/32"
+      cidr_ipv4   = "100.22.84.100/32"
       port        = 443
       ip_protocol = "tcp"
     }
@@ -188,8 +185,12 @@ enclave "zeronym-shim-mainnet" {
       # Divert Orchard-touching transactions to the hub at this literal address,
       # authenticated as the name below. With ZIS_HUB set the shim stops handing
       # migrations to the operator's indexer at all.
-      ZIS_HUB     = "54.151.176.23:443"
+      ZIS_HUB     = "100.22.84.100:443"
       ZIS_HUB_TLS = "hub.zcash.caution.co"
+
+      # With this set, the shim starts only when a hub transport is configured.
+      # Auditors check for it in step 4 of the auditor procedure.
+      ZIS_REQUIRE_DIVERSION = "true"
 
       # ZIS_TLS_DOMAIN is deliberately UNSET, so the shim serves plaintext h2c
       # and its own TLS stack stays dormant. The in-enclave Caddy declared in
